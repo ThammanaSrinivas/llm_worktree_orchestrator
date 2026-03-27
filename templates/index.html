@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LLM Worktree Orchestrator</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    max-width: 960px; margin: 0 auto; padding: 24px;
+    background: #f5f5f5; color: #1a1a1a;
+  }
+  h1 { margin-bottom: 24px; font-size: 1.5rem; }
+  h2 { font-size: 1.1rem; margin-bottom: 12px; color: #333; }
+
+  section { background: #fff; border-radius: 8px; padding: 20px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+
+  label { display: block; font-size: 0.85rem; font-weight: 500; margin-bottom: 4px; color: #555; }
+  input[type="text"], textarea, select {
+    width: 100%; padding: 8px 10px; border: 1px solid #ddd; border-radius: 4px;
+    font-size: 0.9rem; margin-bottom: 12px; font-family: inherit;
+    background: #fff;
+  }
+  input[type="text"]:focus, textarea:focus, select:focus { outline: none; border-color: #4a90d9; }
+  textarea { resize: vertical; }
+
+  button {
+    padding: 6px 14px; border: none; border-radius: 4px; cursor: pointer;
+    font-size: 0.85rem; font-weight: 500; transition: opacity 0.15s;
+  }
+  button:hover { opacity: 0.85; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .btn-primary { background: #4a90d9; color: #fff; }
+  .btn-success { background: #27ae60; color: #fff; }
+  .btn-warning { background: #e67e22; color: #fff; }
+  .btn-danger  { background: #c0392b; color: #fff; }
+  .btn-info    { background: #8e44ad; color: #fff; }
+  .btn-sm { padding: 4px 10px; font-size: 0.8rem; }
+  .btn-outline { background: #fff; color: #333; border: 1px solid #ccc; }
+
+  .settings-row { display: flex; gap: 12px; align-items: flex-end; }
+  .settings-row > div { flex: 1; }
+
+  .msg { padding: 8px 12px; border-radius: 4px; margin-top: 8px; font-size: 0.85rem; }
+  .msg-ok { background: #d4edda; color: #155724; }
+  .msg-err { background: #f8d7da; color: #721c24; }
+
+  .task-card {
+    border: 1px solid #e8e8e8; border-radius: 6px; padding: 14px 16px;
+    margin-bottom: 10px; background: #fafafa;
+  }
+  .task-header { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; flex-wrap: wrap; }
+  .task-title { font-weight: 600; font-size: 0.95rem; }
+  .task-id { color: #999; font-size: 0.8rem; }
+  .task-desc { font-size: 0.85rem; color: #666; margin-bottom: 8px; white-space: pre-wrap; }
+  .task-meta { font-family: 'SF Mono', Monaco, monospace; font-size: 0.8rem; color: #888; margin-bottom: 8px; }
+  .task-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+  .badge {
+    display: inline-block; padding: 2px 8px; border-radius: 10px;
+    font-size: 0.75rem; font-weight: 600; text-transform: uppercase;
+  }
+  .badge-queued      { background: #e0e0e0; color: #555; }
+  .badge-in_progress { background: #d4e6f9; color: #2563a0; }
+  .badge-implemented { background: #fef3cd; color: #856404; }
+  .badge-merged      { background: #d4edda; color: #155724; }
+  .badge-dropped     { background: #f0f0f0; color: #999; }
+  .badge-failed      { background: #f8d7da; color: #721c24; }
+  .badge-mode        { background: #e8e0f0; color: #6c3fa0; font-size: 0.7rem; }
+
+  .empty-state { text-align: center; color: #999; padding: 32px; font-size: 0.9rem; }
+
+  .settings-toggle { cursor: pointer; user-select: none; }
+  .settings-toggle::before { content: '\25B8 '; }
+  .settings-toggle.open::before { content: '\25BE '; }
+  .settings-body { display: none; margin-top: 12px; }
+  .settings-body.open { display: block; }
+
+  .history-list { margin-bottom: 12px; }
+  .history-item {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 4px 10px; margin: 2px 4px 2px 0; border-radius: 14px;
+    background: #eef2f7; font-size: 0.8rem; cursor: pointer;
+    border: 1px solid #d0d8e0; transition: background 0.15s;
+  }
+  .history-item:hover { background: #d4e6f9; }
+  .history-item .path { font-family: 'SF Mono', Monaco, monospace; color: #333; }
+  .history-item .branch { color: #888; }
+
+  .form-row { display: flex; gap: 12px; }
+  .form-row > div { flex: 1; }
+  .form-row > div.narrow { flex: 0 0 180px; }
+
+  /* Modal */
+  .modal-overlay {
+    display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.4); z-index: 100; justify-content: center; align-items: center;
+  }
+  .modal-overlay.open { display: flex; }
+  .modal {
+    background: #fff; border-radius: 10px; width: 640px; max-width: 90vw;
+    max-height: 80vh; overflow-y: auto; box-shadow: 0 8px 32px rgba(0,0,0,0.2);
+  }
+  .modal-header {
+    padding: 16px 20px; border-bottom: 1px solid #eee;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .modal-header h3 { font-size: 1rem; }
+  .modal-body { padding: 16px 20px; }
+  .modal-footer {
+    padding: 12px 20px; border-top: 1px solid #eee;
+    display: flex; justify-content: flex-end; gap: 8px;
+  }
+
+  /* Diff preview */
+  .diff-summary {
+    display: flex; gap: 16px; margin-bottom: 16px; padding: 10px 14px;
+    background: #f8f9fa; border-radius: 6px; font-size: 0.85rem;
+  }
+  .diff-stat { font-weight: 600; }
+  .diff-stat.added { color: #27ae60; }
+  .diff-stat.removed { color: #c0392b; }
+  .diff-stat.files { color: #555; }
+
+  .diff-file-list { margin-bottom: 16px; }
+  .diff-file {
+    display: flex; align-items: center; gap: 8px; padding: 5px 0;
+    font-size: 0.83rem; border-bottom: 1px solid #f0f0f0;
+  }
+  .diff-file:last-child { border-bottom: none; }
+  .diff-file .fname {
+    font-family: 'SF Mono', Monaco, monospace; color: #333; flex: 1;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .diff-file .fstat { white-space: nowrap; font-size: 0.8rem; }
+  .diff-file .fstat .a { color: #27ae60; }
+  .diff-file .fstat .r { color: #c0392b; }
+
+  /* Conflict warnings */
+  .conflict-box {
+    padding: 10px 14px; border-radius: 6px; margin-bottom: 10px;
+    font-size: 0.83rem; line-height: 1.5;
+  }
+  .conflict-high { background: #f8d7da; border: 1px solid #f5c6cb; color: #721c24; }
+  .conflict-medium { background: #fff3cd; border: 1px solid #ffeaa7; color: #856404; }
+  .conflict-low { background: #d4edda; border: 1px solid #c3e6cb; color: #155724; }
+  .conflict-files {
+    margin-top: 6px; padding-left: 16px;
+    font-family: 'SF Mono', Monaco, monospace; font-size: 0.8rem;
+  }
+  .conflict-files li { margin-bottom: 2px; }
+
+  .loading-spinner {
+    text-align: center; padding: 32px; color: #999; font-size: 0.9rem;
+  }
+</style>
+</head>
+<body>
+
+<h1>LLM Worktree Orchestrator</h1>
+
+<!-- Settings -->
+<section>
+  <h2 class="settings-toggle" id="settings-toggle" onclick="toggleSettings()">Settings</h2>
+  <div class="settings-body" id="settings-body">
+    <div id="history-container" class="history-list" style="display:none;">
+      <label>Recent Repositories</label>
+      <div id="history-items"></div>
+    </div>
+    <form id="config-form" onsubmit="saveConfig(event)">
+      <div class="settings-row">
+        <div>
+          <label>Repository Path</label>
+          <input type="text" id="cfg-repo" placeholder="/path/to/your/repo">
+        </div>
+        <div>
+          <label>Base Branch</label>
+          <input type="text" id="cfg-branch" placeholder="all_fixes">
+        </div>
+        <div style="flex:0 0 140px;">
+          <label>IDE</label>
+          <select id="cfg-ide">
+            <option value="cursor">Cursor</option>
+            <option value="intellij">IntelliJ</option>
+            <option value="vscode">VS Code</option>
+          </select>
+        </div>
+        <div style="flex:0 0 auto;">
+          <button type="submit" class="btn-primary" style="margin-bottom:12px;">Save</button>
+        </div>
+      </div>
+    </form>
+    <div id="config-msg"></div>
+  </div>
+</section>
+
+<!-- Create Task -->
+<section>
+  <h2>New Task</h2>
+  <form id="task-form" onsubmit="createTask(event)">
+    <div class="form-row">
+      <div>
+        <label>Title</label>
+        <input type="text" id="task-title" placeholder="e.g. Fix authentication bug" required>
+      </div>
+      <div class="narrow">
+        <label>Mode</label>
+        <select id="task-mode">
+          <option value="autopilot" selected>Autopilot</option>
+          <option value="interactive">Interactive</option>
+        </select>
+      </div>
+    </div>
+    <label>Description / Claude Prompt</label>
+    <textarea id="task-desc" rows="3" placeholder="Describe what Claude should do..."></textarea>
+    <button type="submit" class="btn-primary">Create Task</button>
+  </form>
+  <div id="task-msg"></div>
+</section>
+
+<!-- Task List -->
+<section>
+  <h2>Tasks</h2>
+  <div id="tasks"></div>
+</section>
+
+<!-- Preview Modal -->
+<div class="modal-overlay" id="preview-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="preview-title">Diff Preview</h3>
+      <button class="btn-outline btn-sm" onclick="closePreview()">&times;</button>
+    </div>
+    <div class="modal-body" id="preview-body">
+      <div class="loading-spinner">Loading diff...</div>
+    </div>
+    <div class="modal-footer" id="preview-footer" style="display:none;">
+      <button class="btn-outline" onclick="closePreview()">Cancel</button>
+      <button class="btn-success" id="preview-confirm">Stage & Delete</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = '';
+
+// ---- Config ----
+let repoHistory = [];
+
+async function loadConfig() {
+  const res = await fetch(`${API}/api/config`);
+  const data = await res.json();
+  if (data.repo_path) document.getElementById('cfg-repo').value = data.repo_path;
+  if (data.base_branch) document.getElementById('cfg-branch').value = data.base_branch;
+  if (data.ide) document.getElementById('cfg-ide').value = data.ide;
+  repoHistory = data.history || [];
+  renderHistory();
+
+  if (data.repo_path && data.base_branch) {
+    document.getElementById('settings-body').classList.remove('open');
+    document.getElementById('settings-toggle').classList.remove('open');
+  } else {
+    document.getElementById('settings-body').classList.add('open');
+    document.getElementById('settings-toggle').classList.add('open');
+  }
+}
+
+function renderHistory() {
+  const container = document.getElementById('history-items');
+  const wrapper = document.getElementById('history-container');
+  if (!repoHistory.length) { wrapper.style.display = 'none'; return; }
+  wrapper.style.display = 'block';
+  container.innerHTML = repoHistory.map((h, i) => `
+    <span class="history-item" onclick="selectHistory(${i})">
+      <span class="path">${escHtml(h.repo_path)}</span>
+      <span class="branch">(${escHtml(h.base_branch)})</span>
+    </span>
+  `).join('');
+}
+
+function selectHistory(idx) {
+  const h = repoHistory[idx];
+  document.getElementById('cfg-repo').value = h.repo_path;
+  document.getElementById('cfg-branch').value = h.base_branch;
+  document.getElementById('config-form').dispatchEvent(new Event('submit'));
+}
+
+async function saveConfig(e) {
+  e.preventDefault();
+  const repo_path = document.getElementById('cfg-repo').value;
+  const base_branch = document.getElementById('cfg-branch').value;
+  const ide = document.getElementById('cfg-ide').value;
+  const res = await fetch(`${API}/api/config`, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({repo_path, base_branch, ide})
+  });
+  const data = await res.json();
+  const msgEl = document.getElementById('config-msg');
+  if (res.ok) {
+    msgEl.className = 'msg msg-ok';
+    msgEl.textContent = 'Settings saved.';
+    loadConfig();
+    loadTasks();
+  } else {
+    msgEl.className = 'msg msg-err';
+    msgEl.textContent = data.error || 'Failed to save settings.';
+  }
+  setTimeout(() => { msgEl.textContent = ''; msgEl.className = ''; }, 3000);
+}
+
+function toggleSettings() {
+  document.getElementById('settings-body').classList.toggle('open');
+  document.getElementById('settings-toggle').classList.toggle('open');
+}
+
+// ---- Tasks ----
+async function loadTasks() {
+  const res = await fetch(`${API}/api/tasks`);
+  const tasks = await res.json();
+  const container = document.getElementById('tasks');
+  if (!tasks.length) {
+    container.innerHTML = '<div class="empty-state">No tasks yet. Create one above.</div>';
+    return;
+  }
+  container.innerHTML = tasks.map(renderTask).join('');
+}
+
+function renderTask(t) {
+  const actions = [];
+  if (t.status === 'queued') {
+    actions.push(`<button class="btn-info btn-sm" onclick="taskAction(${t.id},'launch')">Start Task</button>`);
+  }
+  if (t.status === 'in_progress') {
+    actions.push(`<button class="btn-info btn-sm" onclick="taskAction(${t.id},'launch')">Open Terminal</button>`);
+    actions.push(`<button class="btn-warning btn-sm" onclick="taskAction(${t.id},'mark-implemented')">Mark Implemented</button>`);
+  }
+  if (['in_progress', 'implemented'].includes(t.status)) {
+    actions.push(`<button class="btn-outline btn-sm" onclick="showPreview(${t.id}, false)">Preview Diff</button>`);
+    actions.push(`<button class="btn-outline btn-sm" onclick="taskAction(${t.id},'open-ide')">Open in IDE</button>`);
+  }
+  if (t.status === 'implemented') {
+    actions.push(`<button class="btn-success btn-sm" onclick="showPreview(${t.id}, true)">Stage & Delete</button>`);
+  }
+  if (['queued', 'in_progress', 'implemented', 'failed'].includes(t.status)) {
+    actions.push(`<button class="btn-danger btn-sm" onclick="taskAction(${t.id},'drop')">Drop & Delete</button>`);
+  }
+
+  const desc = t.description ? `<div class="task-desc">${escHtml(t.description)}</div>` : '';
+  const modeLabel = t.mode === 'autopilot' ? 'Autopilot' : 'Interactive';
+
+  return `
+    <div class="task-card" id="task-${t.id}">
+      <div class="task-header">
+        <span class="task-id">#${t.id}</span>
+        <span class="task-title">${escHtml(t.title)}</span>
+        <span class="badge badge-${t.status}">${t.status.replace('_', ' ')}</span>
+        <span class="badge badge-mode">${modeLabel}</span>
+      </div>
+      ${desc}
+      <div class="task-meta">${escHtml(t.branch_name)}</div>
+      <div class="task-actions">${actions.join('')}</div>
+      <div id="task-err-${t.id}" class="msg" style="display:none;margin-top:8px"></div>
+    </div>
+  `;
+}
+
+// ---- Preview Modal ----
+let _previewTaskId = null;
+
+async function showPreview(id, withStage) {
+  _previewTaskId = id;
+  const modal = document.getElementById('preview-modal');
+  const body = document.getElementById('preview-body');
+  const footer = document.getElementById('preview-footer');
+
+  document.getElementById('preview-title').textContent = withStage ? 'Stage & Delete' : 'Diff Preview';
+  modal.classList.add('open');
+  body.innerHTML = '<div class="loading-spinner">Loading diff preview...</div>';
+  footer.style.display = 'none';
+
+  const res = await fetch(`${API}/api/tasks/${id}/preview`);
+  const data = await res.json();
+
+  if (!res.ok) {
+    body.innerHTML = `<div class="msg msg-err">${escHtml(data.error || 'Failed to load preview.')}</div>`;
+    return;
+  }
+
+  let html = '';
+
+  // Summary bar
+  html += `<div class="diff-summary">
+    <span class="diff-stat files">${data.total_files} file${data.total_files !== 1 ? 's' : ''} changed</span>
+    <span class="diff-stat added">+${data.total_added} added</span>
+    <span class="diff-stat removed">-${data.total_removed} removed</span>
+  </div>`;
+
+  // Conflict warnings
+  if (data.conflicts.length) {
+    html += '<div style="margin-bottom:14px;">';
+    for (const c of data.conflicts) {
+      html += `<div class="conflict-box conflict-${c.severity}">
+        <strong>${c.severity === 'high' ? 'Warning' : c.severity === 'medium' ? 'Caution' : 'Info'}:</strong> ${escHtml(c.message)}`;
+      if (c.files && c.files.length) {
+        html += '<ul class="conflict-files">';
+        for (const f of c.files) {
+          html += `<li>${escHtml(f)}</li>`;
+        }
+        html += '</ul>';
+      }
+      html += '</div>';
+    }
+    html += '</div>';
+  }
+
+  // File list
+  if (data.files.length) {
+    html += '<div class="diff-file-list">';
+    for (const f of data.files) {
+      html += `<div class="diff-file">
+        <span class="fname">${escHtml(f.file)}</span>
+        <span class="fstat"><span class="a">+${f.added}</span> <span class="r">-${f.removed}</span></span>
+      </div>`;
+    }
+    html += '</div>';
+  } else {
+    html += '<div class="empty-state">No file changes detected.</div>';
+  }
+
+  body.innerHTML = html;
+
+  // Show footer: always show Close, show Stage button only if withStage
+  footer.style.display = 'flex';
+  const confirmBtn = document.getElementById('preview-confirm');
+  if (withStage && data.files.length) {
+    const hasHighConflict = data.conflicts.some(c => c.severity === 'high');
+    confirmBtn.textContent = hasHighConflict ? 'Stage Anyway' : 'Stage & Delete';
+    confirmBtn.className = hasHighConflict ? 'btn-warning' : 'btn-success';
+    confirmBtn.onclick = () => confirmStage(id);
+    confirmBtn.style.display = '';
+  } else {
+    confirmBtn.style.display = 'none';
+  }
+}
+
+function closePreview() {
+  document.getElementById('preview-modal').classList.remove('open');
+  _previewTaskId = null;
+}
+
+async function confirmStage(id) {
+  closePreview();
+  const key = `${id}-stage`;
+  if (_actionInFlight[key]) return;
+  _actionInFlight[key] = true;
+
+  const res = await fetch(`${API}/api/tasks/${id}/stage`, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({})
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    const errEl = document.getElementById(`task-err-${id}`);
+    if (errEl) {
+      errEl.style.display = 'block';
+      errEl.className = 'msg msg-err';
+      errEl.textContent = data.error || 'Stage failed.';
+      setTimeout(() => errEl.style.display = 'none', 5000);
+    }
+  }
+  loadTasks();
+  setTimeout(() => { delete _actionInFlight[key]; }, 3000);
+}
+
+// Close modal on overlay click
+document.getElementById('preview-modal').addEventListener('click', function(e) {
+  if (e.target === this) closePreview();
+});
+
+// ---- Task Actions ----
+const _actionInFlight = {};
+async function taskAction(id, action) {
+  const key = `${id}-${action}`;
+  if (_actionInFlight[key]) return;
+  _actionInFlight[key] = true;
+
+  let url, body;
+  if (action === 'launch') {
+    url = `${API}/api/tasks/${id}/launch`;
+    body = {};
+  } else if (action === 'open-ide') {
+    url = `${API}/api/tasks/${id}/open-ide`;
+    body = {};
+  } else if (action === 'mark-implemented') {
+    url = `${API}/api/tasks/${id}/status`;
+    body = {status: 'implemented'};
+  } else if (action === 'drop') {
+    if (!confirm('Drop this task? The worktree and branch will be deleted.')) {
+      delete _actionInFlight[key];
+      return;
+    }
+    url = `${API}/api/tasks/${id}/drop`;
+    body = {};
+  } else {
+    delete _actionInFlight[key];
+    return;
+  }
+
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body)
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    const errEl = document.getElementById(`task-err-${id}`);
+    if (errEl) {
+      errEl.style.display = 'block';
+      errEl.className = 'msg msg-err';
+      errEl.textContent = data.error || 'Action failed.';
+      setTimeout(() => errEl.style.display = 'none', 5000);
+    }
+  }
+  loadTasks();
+  setTimeout(() => { delete _actionInFlight[key]; }, 3000);
+}
+
+async function createTask(e) {
+  e.preventDefault();
+  const title = document.getElementById('task-title').value;
+  const description = document.getElementById('task-desc').value;
+  const mode = document.getElementById('task-mode').value;
+  const res = await fetch(`${API}/api/tasks`, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({title, description, mode})
+  });
+  const data = await res.json();
+  const msgEl = document.getElementById('task-msg');
+  if (res.ok) {
+    msgEl.className = 'msg msg-ok';
+    msgEl.textContent = `Task #${data.id} created.`;
+    document.getElementById('task-title').value = '';
+    document.getElementById('task-desc').value = '';
+    loadTasks();
+  } else {
+    msgEl.className = 'msg msg-err';
+    msgEl.textContent = data.error || 'Failed to create task.';
+  }
+  setTimeout(() => { msgEl.textContent = ''; msgEl.className = ''; }, 3000);
+}
+
+function escHtml(s) {
+  const d = document.createElement('div');
+  d.textContent = s;
+  return d.innerHTML;
+}
+
+// ---- Init ----
+loadConfig();
+loadTasks();
+setInterval(loadTasks, 5000);
+</script>
+</body>
+</html>
